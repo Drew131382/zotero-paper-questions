@@ -1,0 +1,430 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>问读 · 文献解读与检索</title>
+  <link rel="stylesheet" href="workbench.css?v=0.9.0" />
+  <script src="visuals.js?v=0.9.0" defer="defer"></script>
+  <script src="workbench.js?v=0.9.0" defer="defer"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-row">
+      <div class="topbar-left">
+        <button type="button" id="toggle-sidebar" class="icon-btn" title="展开/收起论文目录" aria-label="展开或收起论文目录">☰</button>
+        <span class="brand-name">问读</span>
+        <div class="tab-group" id="view-switcher" role="tablist" aria-label="主视图切换">
+          <button type="button" class="tab-btn active" data-view="reader" role="tab" aria-selected="true">阅读</button>
+          <button type="button" class="tab-btn" data-view="search" role="tab" aria-selected="false">全库 <span id="tab-total-count" class="tab-count">0</span></button>
+        </div>
+      </div>
+
+      <div class="topbar-search" id="topbar-search-desktop">
+        <input id="global-search" type="search" placeholder="全库检索标题、要点、答案、方法、原文或笔记（/）…" />
+        <button type="button" id="global-search-clear" class="search-clear" hidden="hidden" aria-label="清空搜索">×</button>
+      </div>
+
+      <div class="topbar-right">
+        <button type="button" id="toggle-follow" class="ghost-btn active" hidden="hidden" title="切换 PDF 标签页时自动跟随显示对应解读">跟随</button>
+        <button type="button" id="quick-engine-btn" class="ghost-btn engine-label-btn" title="切换引擎或修改分析设置">
+          <span id="quick-engine-label">DSH · 全文</span>
+        </button>
+        <button type="button" id="open-import" class="primary compact-btn">+ 导入</button>
+        <button type="button" id="popout-window" class="icon-btn" hidden="hidden" title="在独立大窗中打开" aria-label="在独立大窗中打开">↗</button>
+        <button type="button" id="settings-open" class="ghost-btn compact-btn">设置</button>
+        <button type="button" id="close-sidebar" class="icon-btn" hidden="hidden" title="收起侧边栏 (⇧⌘Q)" aria-label="收起侧边栏">×</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="notice" role="status" aria-live="polite" hidden="hidden">
+    <span id="notice-text"></span>
+    <button type="button" id="notice-close" class="notice-close" aria-label="关闭提示">×</button>
+  </div>
+
+  <!-- Banner shown in sidebar when active Zotero PDF is not yet imported -->
+  <div id="active-pdf-banner" class="active-pdf-banner" hidden="hidden">
+    <div class="active-pdf-info">
+      <span class="active-pdf-kicker">当前阅读</span>
+      <span id="active-pdf-title" class="active-pdf-title"></span>
+    </div>
+    <div class="active-pdf-actions">
+      <button type="button" id="active-pdf-import" class="primary compact-btn">导入并解读</button>
+      <button type="button" id="active-pdf-dismiss" class="notice-close" aria-label="忽略">×</button>
+    </div>
+  </div>
+
+  <div class="workspace-shell" id="workspace-shell">
+    <div id="drawer-backdrop" class="drawer-backdrop" hidden="hidden"></div>
+
+    <!-- Left Paper Navigator (fixed left in standalone window, slide-over drawer in sidebar) -->
+    <aside class="sidebar" id="sidebar" aria-label="论文目录">
+      <div class="sidebar-top">
+        <input id="sidebar-search" type="search" placeholder="筛选论文标题 / 作者 / 年份…" />
+        <div class="filter-tabs" id="sidebar-filter-group" role="radiogroup" aria-label="论文筛选">
+          <button type="button" class="filter-btn active" data-doc-filter="all" role="radio" aria-checked="true">全部 <span id="sidebar-all-count">0</span></button>
+          <button type="button" class="filter-btn" data-doc-filter="unread" role="radio" aria-checked="false">未读完</button>
+          <button type="button" class="filter-btn" data-doc-filter="pending" role="radio" aria-checked="false">待分析</button>
+        </div>
+      </div>
+
+      <nav id="document-list" class="doc-list" aria-label="已导入论文列表"></nav>
+
+      <div id="library-empty" class="sidebar-empty" hidden="hidden">
+        <p>暂未导入论文。点击上方 <strong>+ 导入</strong> 从 Zotero 点选。</p>
+      </div>
+
+      <div class="sidebar-footer">
+        <span id="sidebar-footer-meta">本机存储</span>
+        <button type="button" id="reveal-data" class="text-button">数据目录</button>
+      </div>
+    </aside>
+
+    <!-- View 1: Minimalist Editorial Reading Canvas -->
+    <main class="reader-pane" id="reader-pane">
+      <div class="reader-scroll" id="reader-scroll">
+        <div id="reader-onboarding" class="onboarding-wrap" hidden="hidden">
+          <h2>问读 · 结构化文献解读</h2>
+          <p class="onboarding-sub">在侧边栏边读 Zotero PDF 边看要点解读，无需来回切换窗口。</p>
+          <ol class="onboarding-list">
+            <li><strong>点选导入</strong>：点「+ 导入」直接浏览 Zotero 分类并勾选论文</li>
+            <li><strong>速览 / 精读</strong>：自动跳过参考文献，提炼结构化解读与专属亮点</li>
+            <li><strong>原页溯源</strong>：点击任意页码直接让左侧 PDF 跳转到对应物理页</li>
+          </ol>
+          <button type="button" id="empty-import-btn" class="primary">+ 从 Zotero 文库挑选论文</button>
+        </div>
+
+        <article id="paper-article" class="paper-article" hidden="hidden">
+          <header class="paper-hero">
+            <div class="paper-meta-line">
+              <span id="paper-type-badge" class="meta-tag" hidden="hidden"></span>
+              <span id="paper-meta-text" class="paper-meta-text"></span>
+              <span id="paper-engine-badge" class="paper-meta-text" hidden="hidden"></span>
+            </div>
+
+            <h1 id="paper-title-primary" class="paper-title-primary"></h1>
+            <p id="paper-title-secondary" class="paper-title-secondary" hidden="hidden"></p>
+
+            <div class="paper-actions-row">
+              <button type="button" id="paper-open-pdf" class="text-button strong-link">打开 PDF ↗</button>
+              <span class="action-sep" aria-hidden="true">·</span>
+              <div class="inline-mode" id="analysis-mode-group" role="radiogroup" aria-label="解读模式">
+                <button type="button" class="filter-btn active" data-mode="skim" role="radio" aria-checked="true">全篇概览</button>
+                <button type="button" class="filter-btn" data-mode="deep" role="radio" aria-checked="false">分批精读</button>
+              </div>
+              <button type="button" id="analyze" class="primary compact-btn">开始解读</button>
+              <button type="button" id="cancel" class="danger-text" hidden="hidden">停止</button>
+              <button type="button" id="purge-stale" class="text-button muted-link" hidden="hidden">清旧轮次</button>
+              <button type="button" id="delete-doc" class="text-button muted-link">移除</button>
+            </div>
+
+            <section id="analysis-panel" class="analysis-panel" hidden="hidden" aria-live="polite">
+              <div class="analysis-top">
+                <strong id="analysis-status"></strong>
+                <span id="analysis-coverage"></span>
+              </div>
+              <progress id="analysis-progress" max="1" value="0"></progress>
+              <p id="analysis-warning" hidden="hidden"></p>
+            </section>
+          </header>
+
+          <!-- Free-form Detailed Reading Overview (v0.7.0+) -->
+          <section id="overview-section" class="overview-section" hidden="hidden" aria-label="全文导读">
+            <span class="section-kicker">全文导读</span>
+            <div id="overview-body" class="md-body"></div>
+            <div id="overview-keywords" class="keyword-row" hidden="hidden"></div>
+          </section>
+
+          <!-- Native Declarative Paper Visualizations (v0.9.0+) -->
+          <section id="visuals-section" class="visuals-section" hidden="hidden" aria-label="关键图解"></section>
+
+          <!-- Clean Open Structured Paper Spine (legacy brief compatibility) -->
+          <section id="brief-section" class="brief-section" hidden="hidden" aria-label="全篇脉络概览">
+            <div class="brief-tldr">
+              <span class="section-kicker">核心主线</span>
+              <p id="brief-tldr-text"></p>
+            </div>
+            <div class="spine-list">
+              <div class="spine-step">
+                <div class="spine-head">
+                  <span class="spine-num">01</span>
+                  <h3>问题与动机</h3>
+                </div>
+                <div id="brief-bg" class="spine-body"></div>
+              </div>
+              <div class="spine-step">
+                <div class="spine-head">
+                  <span class="spine-num">02</span>
+                  <h3>设计与方法</h3>
+                </div>
+                <div id="brief-method" class="spine-body"></div>
+              </div>
+              <div class="spine-step">
+                <div class="spine-head">
+                  <span class="spine-num">03</span>
+                  <h3>核心发现</h3>
+                </div>
+                <div id="brief-findings" class="spine-body"></div>
+              </div>
+              <div class="spine-step">
+                <div class="spine-head">
+                  <span class="spine-num">04</span>
+                  <h3>边界与启示</h3>
+                </div>
+                <div id="brief-limitations" class="spine-body"></div>
+              </div>
+            </div>
+            <div id="brief-keywords" class="keyword-row" hidden="hidden"></div>
+          </section>
+
+          <!-- Compact Clickable Section TOC -->
+          <nav id="section-toc" class="section-toc" hidden="hidden" aria-label="章节目录"></nav>
+
+          <!-- Quiet inline filter strip for this paper -->
+          <section class="paper-filter-bar" id="paper-filter-bar" hidden="hidden">
+            <div class="paper-filter-left">
+              <span class="stream-heading">正文解读</span>
+              <div class="filter-tabs" id="paper-status-group" role="radiogroup" aria-label="本篇阅读状态筛选">
+                <button type="button" class="filter-btn active" data-pstatus="" role="radio" aria-checked="true">全部 <span id="pstat-all">0</span></button>
+                <button type="button" class="filter-btn" data-pstatus="未读" role="radio" aria-checked="false">未读 <span id="pstat-unread">0</span></button>
+                <button type="button" class="filter-btn" data-pstatus="已理解" role="radio" aria-checked="false">已理解 <span id="pstat-done">0</span></button>
+                <button type="button" class="filter-btn" data-pstatus="待核对" role="radio" aria-checked="false">待核对 <span id="pstat-review">0</span></button>
+              </div>
+              <div id="paper-tag-group" class="filter-tabs"></div>
+            </div>
+            <div class="paper-filter-right">
+              <button type="button" id="paper-export-csv" class="text-button muted-link">CSV</button>
+              <button type="button" id="paper-export-json" class="text-button muted-link">JSON</button>
+            </div>
+          </section>
+
+          <!-- Open Editorial Insight List (separated by clean 1px hairlines) -->
+          <section id="insight-stream" class="insight-stream" aria-label="要点与问题解读列表"></section>
+
+          <div id="paper-empty-rows" class="paper-empty-rows" hidden="hidden">
+            <p id="paper-empty-msg">这篇论文尚未生成解读，点击上方“开始解读”即可开始。</p>
+          </div>
+
+          <!-- Follow-up Paper Q&A Chat Stream -->
+          <section id="chat-section" class="chat-section" hidden="hidden" aria-label="论文追问记录">
+            <div class="chat-section-head">
+              <div class="chat-section-title">
+                <span class="stream-heading">追问记录</span>
+                <span id="chat-count" class="tab-count">0</span>
+              </div>
+              <button type="button" id="chat-clear" class="text-button muted-link">清空对话</button>
+            </div>
+            <div id="chat-messages" class="chat-messages"></div>
+          </section>
+        </article>
+      </div>
+
+      <!-- Minimalist Docked Bottom Follow-up Composer -->
+      <div id="chat-composer" class="chat-composer" hidden="hidden">
+        <div id="chat-presets" class="chat-presets" hidden="hidden">
+          <button type="button" class="chat-preset-btn" data-chat-preset="请展开讲讲这篇论文的具体研究方法、实验设计与关键细节。">方法与实验细节</button>
+          <button type="button" class="chat-preset-btn" data-chat-preset="这篇论文最关键的定量数据、结果对比以及主要局限是什么？">关键数据与局限</button>
+          <button type="button" class="chat-preset-btn" data-chat-preset="请用一张清晰的图或对比表帮我梳理这篇论文的核心机制与主要发现。">用图梳理核心</button>
+        </div>
+        <div id="chat-status-line" class="chat-status-line" hidden="hidden"></div>
+        <div class="chat-input-row">
+          <textarea id="chat-input" rows="1" placeholder="针对这篇论文继续追问…（Enter 发送，Shift+Enter 换行）"></textarea>
+          <button type="button" id="chat-send" class="primary compact-btn">发送</button>
+          <button type="button" id="chat-stop" class="danger-text" hidden="hidden">停止</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- View 2: Clean Full-Width Cross-Paper Search & Overview -->
+    <main class="search-pane" id="search-pane" hidden="hidden">
+      <div class="search-toolbar">
+        <div class="search-toolbar-left">
+          <div class="tab-group" id="search-submode-group" role="tablist" aria-label="全库展示模式">
+            <button type="button" class="tab-btn active" data-submode="papers" role="tab" aria-selected="true">论文总览 <span id="overview-paper-count" class="tab-count">0</span></button>
+            <button type="button" class="tab-btn" data-submode="items" role="tab" aria-selected="false">全部要点 <span id="overview-item-count" class="tab-count">0</span></button>
+          </div>
+          <div class="filter-tabs" id="global-status-group" role="radiogroup" aria-label="按阅读状态筛选">
+            <button type="button" class="filter-btn active" data-gstatus="" role="radio" aria-checked="true">全部</button>
+            <button type="button" class="filter-btn" data-gstatus="未读" role="radio" aria-checked="false">未读</button>
+            <button type="button" class="filter-btn" data-gstatus="已理解" role="radio" aria-checked="false">已理解</button>
+            <button type="button" class="filter-btn" data-gstatus="待核对" role="radio" aria-checked="false">待核对</button>
+          </div>
+        </div>
+        <div class="search-toolbar-right">
+          <span id="search-results-meta" class="results-meta-inline"></span>
+          <button type="button" id="export-csv" class="text-button muted-link">导出 CSV</button>
+          <button type="button" id="export-json" class="text-button muted-link">JSON</button>
+        </div>
+      </div>
+
+      <div id="global-cat-bar" class="global-cat-bar" hidden="hidden"></div>
+
+      <div class="search-scroll" id="search-scroll">
+        <div id="search-results" class="search-results"></div>
+        <div id="search-more-wrap" class="load-more-wrap" hidden="hidden">
+          <button type="button" id="search-show-more" class="ghost-btn">显示更多结果</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Edit Row Dialog -->
+  <dialog id="edit-row-dialog" class="edit-dialog" aria-label="编辑要点与笔记">
+    <form id="edit-row-form">
+      <div class="dialog-heading">
+        <div>
+          <h2>编辑要点与笔记</h2>
+          <p id="edit-row-paper" class="dialog-sub"></p>
+        </div>
+        <button type="button" id="edit-row-close" class="ghost-btn">关闭</button>
+      </div>
+
+      <div class="detail-section">
+        <span class="field-label">阅读状态</span>
+        <div class="filter-tabs" id="edit-status-group" role="radiogroup" aria-label="阅读状态">
+          <button type="button" class="filter-btn" data-edit-status="未读" role="radio" aria-checked="false">未读</button>
+          <button type="button" class="filter-btn" data-edit-status="已理解" role="radio" aria-checked="false">已理解</button>
+          <button type="button" class="filter-btn" data-edit-status="待核对" role="radio" aria-checked="false">待核对</button>
+        </div>
+      </div>
+
+      <label>章节标题<textarea id="edit-question" rows="2" required="required"></textarea></label>
+      <label>标签（可选）<input id="edit-category" placeholder="可留空" /></label>
+      <label>正文解读<textarea id="edit-answer" rows="7" required="required"></textarea></label>
+      <div class="detail-two">
+        <label>研究方法<input id="edit-method" /></label>
+        <label>研究对象<input id="edit-object" /></label>
+      </div>
+      <label>我的笔记<textarea id="edit-note" rows="3" placeholder="记录你的思考、疑问或待核对之处…"></textarea></label>
+
+      <div class="dialog-actions">
+        <button type="button" id="edit-row-delete" class="danger-text">删除此条</button>
+        <button type="submit" class="primary">保存修改</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Built-in Zotero Library Picker Dialog -->
+  <dialog id="import-dialog" class="import-dialog" aria-label="从 Zotero 文库选择论文">
+    <div class="import-shell">
+      <div class="import-header">
+        <div>
+          <h2>从 Zotero 文库选择论文</h2>
+          <p class="dialog-sub">按分类目录勾选 1 篇或多篇含 PDF 论文，直接导入或排队分析。</p>
+        </div>
+        <div class="import-header-actions">
+          <button type="button" id="import-refresh" class="ghost-btn">刷新</button>
+          <button type="button" id="import-close" class="ghost-btn">关闭</button>
+        </div>
+      </div>
+
+      <div class="import-body">
+        <aside class="import-tree-pane" aria-label="Zotero 文库与分类">
+          <div id="import-tree" class="import-tree"></div>
+        </aside>
+
+        <section class="import-items-pane" aria-label="可选论文列表">
+          <div class="import-toolbar">
+            <input id="import-search" type="search" placeholder="按标题、作者、年份、期刊或标签筛选…" />
+            <div class="import-toggle-group">
+              <button type="button" id="import-only-pdf" class="filter-btn active" aria-pressed="true">仅含 PDF</button>
+              <button type="button" id="import-hide-imported" class="filter-btn" aria-pressed="false">隐藏已导入</button>
+              <button type="button" id="import-include-sub" class="filter-btn active" aria-pressed="true" hidden="hidden">含子分类</button>
+            </div>
+          </div>
+
+          <div class="import-list-meta">
+            <span id="import-match-count">正在读取 Zotero 文库…</span>
+            <div class="import-bulk-actions">
+              <button type="button" id="import-select-all" class="text-button">全选</button>
+              <button type="button" id="import-clear-selection" class="text-button muted-link">清空</button>
+            </div>
+          </div>
+
+          <div id="import-list" class="import-list"></div>
+          <div id="import-more-wrap" class="import-more-wrap" hidden="hidden">
+            <button type="button" id="import-show-more" class="ghost-btn">显示更多文献</button>
+          </div>
+        </section>
+      </div>
+
+      <div class="import-footer">
+        <strong id="import-selected-count">已选择 0 篇论文</strong>
+        <div class="import-footer-actions">
+          <button type="button" id="import-only-btn" disabled="disabled">仅导入</button>
+          <button type="button" id="import-and-analyze-btn" class="primary" disabled="disabled">导入并分析</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Engine & Analysis Settings Dialog -->
+  <dialog id="settings-dialog">
+    <form id="settings-form">
+      <div class="dialog-heading">
+        <div>
+          <h2>引擎与分析设置</h2>
+          <p class="dialog-sub">复用本机 CLI 已保存的登录态，各引擎路径与模型独立保存。</p>
+        </div>
+        <button type="button" id="settings-close" class="ghost-btn">关闭</button>
+      </div>
+
+      <div class="detail-section">
+        <span class="field-label">分析引擎（Agent）</span>
+        <div class="tab-group dialog-agent-tabs" id="setting-agent-group" role="radiogroup" aria-label="选择分析引擎">
+          <button type="button" class="tab-btn" data-setting-agent="codex" role="radio" aria-checked="true">Codex CLI</button>
+          <button type="button" class="tab-btn" data-setting-agent="antigravity" role="radio" aria-checked="false">Antigravity</button>
+          <button type="button" class="tab-btn" data-setting-agent="dsh" role="radio" aria-checked="false">DeepSeek Harness</button>
+        </div>
+      </div>
+
+      <p id="agent-help" class="agent-help-text"></p>
+
+      <label>
+        CLI 可执行文件路径
+        <div class="path-input">
+          <input id="setting-path" placeholder="留空自动探测；也可手动选择可执行文件" />
+          <button type="button" id="pick-agent" class="ghost-btn">选择文件</button>
+        </div>
+      </label>
+
+      <label>
+        模型名称（可选）
+        <input id="setting-model" placeholder="留空沿用当前引擎默认模型" />
+      </label>
+
+      <label id="dsh-profile-field" hidden="hidden">
+        DSH headless profile
+        <input id="setting-profile" placeholder="headless" />
+        <span id="dsh-desktop-model-hint" class="field-hint">模型留空时自动实时跟随 DSH 桌面端当前所选模型。</span>
+      </label>
+
+      <div class="detail-two">
+        <label>全文解读正文上限（字符）<input id="setting-skim-chars" type="number" min="12000" max="120000" step="4000" required="required" /></label>
+        <label>分批精读每批字符数<input id="setting-chars" type="number" min="5000" max="40000" step="1000" required="required" /></label>
+      </div>
+
+      <div class="detail-section">
+        <span class="field-label">分析策略</span>
+        <div class="filter-tabs">
+          <button type="button" id="setting-skip-refs" class="filter-btn active" aria-pressed="true">自动跳过参考文献与致谢</button>
+          <button type="button" id="setting-auto-analyze" class="filter-btn active" aria-pressed="true">导入新文献时自动分析</button>
+        </div>
+      </div>
+
+      <label>
+        我关心的阅读方向（可选）
+        <textarea id="setting-focus" rows="2" placeholder="例如：重点关注实验设计、fNIRS 脑区激活、刺激距离或 AI 协同框架。"></textarea>
+      </label>
+
+      <div id="connection-status" class="connection-box" role="status" hidden="hidden"></div>
+
+      <div class="dialog-actions">
+        <button type="button" id="check-connection" class="ghost-btn">保存并检查连接</button>
+        <button type="submit" class="primary">保存设置</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

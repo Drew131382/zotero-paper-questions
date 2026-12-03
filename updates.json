@@ -1,0 +1,18 @@
+{
+  "addons": {
+    "paper-questions@local.research": {
+      "updates": [
+        {
+          "version": "0.9.0",
+          "update_link": "https://github.com/drew131382-create/zotero-paper-questions/releases/download/v0.9.0/paper-questions-0.9.0.xpi",
+          "applications": {
+            "zotero": {
+              "strict_min_version": "7.0",
+              "strict_max_version": "10.*"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
