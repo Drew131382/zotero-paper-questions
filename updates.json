@@ -1,10 +1,10 @@
 {
   "addons": {
-    "paper-questions@local.research": {
+    "paper-questions@drew131382.github.io": {
       "updates": [
         {
-          "version": "0.9.1",
-          "update_link": "https://github.com/Drew131382/zotero-paper-questions/releases/download/v0.9.1/paper-questions-0.9.1.xpi",
+          "version": "1.0.0",
+          "update_link": "https://github.com/Drew131382/zotero-paper-questions/releases/download/v1.0.0/paper-questions-1.0.0.xpi",
           "applications": {
             "zotero": {
               "strict_min_version": "7.0",

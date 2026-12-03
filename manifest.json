@@ -1,13 +1,17 @@
 {
   "manifest_version": 2,
   "name": "问读 · Paper Questions",
-  "version": "0.9.1",
-  "description": "Zotero 原生右侧边栏：全篇精炼中文概览、原生学术可视化图解、底部多轮追问论文、实时跟随 DSH 模型与全库检索。",
+  "version": "1.0.0",
+  "description": "Zotero 原生右侧边栏：全篇精炼中文概览、原生学术可视化图解、底部多轮追问论文、OpenAI 兼容 API 直连与本地 CLI 双模式支持。",
   "author": "Drew131382",
   "homepage_url": "https://github.com/Drew131382/zotero-paper-questions",
+  "icons": {
+    "48": "content/icons/icon-48.png",
+    "96": "content/icons/icon-96.png"
+  },
   "applications": {
     "zotero": {
-      "id": "paper-questions@local.research",
+      "id": "paper-questions@drew131382.github.io",
       "update_url": "https://raw.githubusercontent.com/Drew131382/zotero-paper-questions/main/updates.json",
       "strict_min_version": "7.0",
       "strict_max_version": "10.*"

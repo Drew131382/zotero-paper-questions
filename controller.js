@@ -1,6 +1,6 @@
 var PaperQuestions = {
   core: PQCore, agents: PQAgents,
-  version: "0.9.1", state: null, job: null, chatJob: null, connectionJob: null, workbench: null,
+  version: "1.0.0", state: null, job: null, chatJob: null, connectionJob: null, workbench: null,
   _lastDesktopDshModel: "",
   queue: [], _queuePromise: null, _queueCancelled: false,
   pendingSelectOptions: null,
@@ -922,7 +922,59 @@ var PaperQuestions = {
     return binary;
   },
   async checkAgent() {
-    return this.findAgent(this.state.settings.agent || "codex");
+    const agent = this.state.settings.agent || "codex";
+    if (agent === "api") {
+      const s = PQAgents.migrate(this.state.settings);
+      const base = String(s.apiBaseUrl || "").trim();
+      if (!/^https?:\/\/.+/iu.test(base)) throw new Error("请先在设置中填写有效的 API Base URL（以 http:// 或 https:// 开头）");
+      if (!String(s.models.api || "").trim()) throw new Error("请先在设置中填写 API 模型名称（例如 deepseek-chat）");
+      const isLocal = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?/iu.test(base);
+      if (!isLocal && !String(s.apiKey || "").trim()) throw new Error("请先在设置中填写 API Key（本地 Ollama/LM Studio 可留空）");
+      return base;
+    }
+    return this.findAgent(agent);
+  },
+  async invokeOpenAICompatible({ baseUrl, apiKey, model, prompt, schema, job, timeout }) {
+    const runOnce = async useResponseFormat => {
+      const spec = PQAgents.apiRequestSpec({ baseUrl, apiKey, model, prompt, schema, useResponseFormat });
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), timeout || 6 * 60 * 1000);
+      if (job) job.process = { kill: async () => { try { ac.abort(); } catch {} } };
+      try {
+        const res = await fetch(spec.url, {
+          method: "POST",
+          headers: spec.headers,
+          body: JSON.stringify(spec.body),
+          signal: ac.signal
+        });
+        const text = await res.text();
+        return { ok: res.ok, status: res.status, text };
+      } catch (e) {
+        if (job?.cancelled) throw new Error("任务已停止");
+        if (e?.name === "AbortError") throw new Error("API 请求超时，请检查网络或稍后重试");
+        throw new Error(`API 网络连接失败：${e?.message || String(e)}`);
+      } finally {
+        clearTimeout(timer);
+        if (job) job.process = null;
+      }
+    };
+
+    let resp = await runOnce(true);
+    if (!resp.ok && resp.status === 400 && /response_format|json_object/iu.test(resp.text)) {
+      resp = await runOnce(false);
+    }
+    if (job?.cancelled) throw new Error("任务已停止");
+    if (!resp.ok) throw new Error(PQAgents.apiDiagnostic(resp.status, resp.text));
+
+    let payload;
+    try { payload = JSON.parse(resp.text); } catch {
+      throw new Error("API 返回了无效的 JSON 响应体");
+    }
+    const msgContent = payload?.choices?.[0]?.message?.content;
+    const textContent = Array.isArray(msgContent)
+      ? msgContent.map(p => (typeof p === "string" ? p : (p?.text || ""))).join("\n")
+      : String(msgContent || "");
+    return PQAgents.parseJSON(textContent);
   },
   async checkConnection() {
     if (this.job || this.connectionJob || this.queue.length) throw new Error("已有 Agent 任务在运行");
@@ -939,11 +991,19 @@ var PaperQuestions = {
     } finally { this.connectionJob = null; this.emit(); }
   },
   async invokeAgent({ agent, binary, prompt, schema, job, timeout, modelOverride }) {
+    const settings = PQAgents.migrate(this.state.settings);
+    const effectiveModel = modelOverride !== undefined ? modelOverride : await this.resolveEffectiveModel(agent);
+    if (agent === "api") {
+      return this.invokeOpenAICompatible({
+        baseUrl: settings.apiBaseUrl,
+        apiKey: settings.apiKey,
+        model: effectiveModel || settings.models.api,
+        prompt, schema, job, timeout
+      });
+    }
     const dir = this.path(this.dataDir, "jobs", PQCore.uid());
     await this.mkdir(dir);
     const schemaPath = this.path(dir, "schema.json"), outputPath = this.path(dir, "result.json"), patchPath = this.path(dir, "dsh.patch.yml");
-    const settings = PQAgents.migrate(this.state.settings);
-    const effectiveModel = modelOverride !== undefined ? modelOverride : await this.resolveEffectiveModel(agent);
     try {
       await Zotero.File.putContentsAsync(schemaPath, JSON.stringify(schema));
       if (agent === "dsh") await Zotero.File.putContentsAsync(patchPath, PQAgents.dshOverlay(effectiveModel));
@@ -1348,11 +1408,16 @@ var PaperQuestions = {
       if (!/^[\p{L}\p{N}_.-]+$/u.test(dshProfile)) throw new Error("DSH profile 名称无效");
       PQAgents.dshOverlay(models.dsh);
     }
+    const apiBaseUrl = String(patch.apiBaseUrl !== undefined ? patch.apiBaseUrl : (old.apiBaseUrl || "https://api.deepseek.com/v1")).trim();
+    const apiKey = String(patch.apiKey !== undefined ? patch.apiKey : (old.apiKey || "")).trim();
+    if (agent === "api" && !/^https?:\/\/.+/iu.test(apiBaseUrl)) {
+      throw new Error("API Base URL 必须以 http:// 或 https:// 开头");
+    }
     const analysisMode = ["skim", "deep"].includes(patch.analysisMode) ? patch.analysisMode : (old.analysisMode || "skim");
     const skipReferences = typeof patch.skipReferences === "boolean" ? patch.skipReferences : (old.skipReferences !== false);
     const autoAnalyzeOnImport = typeof patch.autoAnalyzeOnImport === "boolean" ? patch.autoAnalyzeOnImport : (old.autoAnalyzeOnImport !== false);
     this.state.settings = {
-      ...old, agent, paths, models, dshProfile: dshProfile || "headless", chunkChars, questionsPerChunk,
+      ...old, agent, paths, models, apiBaseUrl, apiKey, dshProfile: dshProfile || "headless", chunkChars, questionsPerChunk,
       analysisMode, skipReferences, autoAnalyzeOnImport, skimMaxChars, skimMaxCharsMigratedV07: true, dshFollowDesktopMigratedV08: true,
       focus: String(patch.focus || "").slice(0, 2000)
     };

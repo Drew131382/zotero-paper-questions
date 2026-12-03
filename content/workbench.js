@@ -655,6 +655,13 @@ var PQUI = {
     for (const btn of document.querySelectorAll("#setting-agent-group [data-setting-agent]")) {
       btn.onclick = () => { this.rememberAgentDraft(); this.showAgentDraft(btn.dataset.settingAgent); };
     }
+    for (const btn of document.querySelectorAll("#api-preset-group [data-api-base]")) {
+      btn.onclick = () => {
+        this.$("setting-api-base").value = btn.dataset.apiBase;
+        this.$("setting-model").value = btn.dataset.apiModel;
+        this.rememberAgentDraft();
+      };
+    }
     this.$("setting-skip-refs").onclick = () => {
       if (!this.settingsDraft) return;
       this.settingsDraft.skipReferences = !(this.settingsDraft.skipReferences !== false);
@@ -778,7 +785,7 @@ var PQUI = {
     }
 
     const activeMode = this.controller.analysisMode();
-    const shortEng = { codex: "Codex", antigravity: "AGY", dsh: "DSH" }[this.controller.state.settings.agent || "codex"] || "Agent";
+    const shortEng = { api: "API", codex: "Codex", antigravity: "AGY", dsh: "DSH" }[this.controller.state.settings.agent || "codex"] || "Agent";
     this.$("quick-engine-label").textContent = `${shortEng} · ${activeMode === "skim" ? "概览" : "分批"}`;
     this.$("tab-total-count").textContent = String(docs.length);
 
@@ -1757,6 +1764,8 @@ var PQUI = {
     const settings = this.controller.agents.migrate(this.controller.state.settings);
     this.settingsDraft = JSON.parse(JSON.stringify(settings));
     this.showAgentDraft(settings.agent);
+    this.$("setting-api-base").value = settings.apiBaseUrl || "https://api.deepseek.com/v1";
+    this.$("setting-api-key").value = settings.apiKey || "";
     this.$("setting-profile").value = settings.dshProfile;
     this.$("setting-skim-chars").value = settings.skimMaxChars || 48000;
     this.$("setting-chars").value = settings.chunkChars;
@@ -1794,6 +1803,8 @@ var PQUI = {
     await this.controller.saveSettings({
       ...this.settingsDraft,
       agent: this.draftAgent,
+      apiBaseUrl: this.$("setting-api-base").value,
+      apiKey: this.$("setting-api-key").value,
       dshProfile: this.$("setting-profile").value,
       skimMaxChars: this.$("setting-skim-chars").value,
       chunkChars: this.$("setting-chars").value,
@@ -1808,7 +1819,12 @@ var PQUI = {
   },
   rememberAgentDraft() {
     if (!this.settingsDraft || !this.draftAgent) return;
-    this.settingsDraft.paths[this.draftAgent] = this.$("setting-path").value;
+    if (this.draftAgent === "api") {
+      this.settingsDraft.apiBaseUrl = this.$("setting-api-base").value;
+      this.settingsDraft.apiKey = this.$("setting-api-key").value;
+    } else {
+      this.settingsDraft.paths[this.draftAgent] = this.$("setting-path").value;
+    }
     this.settingsDraft.models[this.draftAgent] = this.$("setting-model").value;
   },
   showAgentDraft(agent) {
@@ -1818,13 +1834,24 @@ var PQUI = {
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-checked", String(active));
     }
-    this.$("setting-path").value = this.settingsDraft.paths[agent] || "";
+    const isApi = agent === "api";
+    this.$("api-config-fields").hidden = !isApi;
+    this.$("cli-path-field").hidden = isApi;
+    if (isApi) {
+      this.$("setting-api-base").value = this.settingsDraft.apiBaseUrl || "https://api.deepseek.com/v1";
+      this.$("setting-api-key").value = this.settingsDraft.apiKey || "";
+    } else {
+      this.$("setting-path").value = this.settingsDraft.paths[agent] || "";
+    }
     this.$("setting-model").value = this.settingsDraft.models[agent] || "";
-    this.$("setting-model").placeholder = agent === "dsh"
-      ? (this.controller._lastDesktopDshModel ? `留空自动跟随 DSH 桌面端（当前：${this.controller._lastDesktopDshModel}）` : "留空自动跟随 DSH 桌面端当前所选模型")
-      : "留空沿用当前引擎默认模型";
+    this.$("setting-model").placeholder = agent === "api"
+      ? "例如 deepseek-chat、gpt-4o-mini、qwen2.5:14b"
+      : agent === "dsh"
+        ? (this.controller._lastDesktopDshModel ? `留空自动跟随 DSH 桌面端（当前：${this.controller._lastDesktopDshModel}）` : "留空自动跟随 DSH 桌面端当前所选模型")
+        : "留空沿用当前引擎默认模型";
     this.$("dsh-profile-field").hidden = agent !== "dsh";
     this.$("agent-help").textContent = {
+      api: "无需安装命令行工具：填入任意 OpenAI 兼容接口（DeepSeek / 硅基流动 / OpenRouter / OpenAI / 本地 Ollama）即可开箱即用。",
       codex: "需要已登录的 Codex CLI（自动支持 ChatGPT.app / Codex.app 内置 CLI）。",
       antigravity: "需要官方 agy CLI；若自动查找不到，请手动选择 agy 可执行文件。",
       dsh: "自动识别 DeepSeek Harness.app 内置 dsh CLI；模型留空时实时跟随你在 DSH 桌面端选择的模型。"

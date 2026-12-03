@@ -1521,6 +1521,12 @@ label input, label textarea { font-weight: 400; font-size: 13px; color: var(--te
 .dialog-agent-tabs { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 2px; background: var(--surface); }
 .dialog-agent-tabs .tab-btn { flex: 1; text-align: center; }
 .agent-help-text { font-size: 12px; color: var(--text-muted); line-height: 1.6; }
+.api-config-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .path-input { display: flex; gap: 6px; }
 .path-input input { flex: 1; }
 .connection-box { font-size: 12px; padding: 8px 10px; border-radius: 6px; background: var(--accent-tint); color: var(--accent); overflow-wrap: anywhere; }

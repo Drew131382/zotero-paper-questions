@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>问读 · 文献解读与检索</title>
-  <link rel="stylesheet" href="workbench.css?v=0.9.0" />
-  <script src="visuals.js?v=0.9.0" defer="defer"></script>
-  <script src="workbench.js?v=0.9.0" defer="defer"></script>
+  <link rel="stylesheet" href="workbench.css?v=1.0.0" />
+  <script src="visuals.js?v=1.0.0" defer="defer"></script>
+  <script src="workbench.js?v=1.0.0" defer="defer"></script>
 </head>
 <body>
   <header class="topbar">
@@ -365,7 +365,7 @@
       <div class="dialog-heading">
         <div>
           <h2>引擎与分析设置</h2>
-          <p class="dialog-sub">复用本机 CLI 已保存的登录态，各引擎路径与模型独立保存。</p>
+          <p class="dialog-sub">支持 OpenAI 兼容 API 直连（DeepSeek / SiliconFlow / OpenRouter / Ollama 等）或复用本机已登录 CLI。</p>
         </div>
         <button type="button" id="settings-close" class="ghost-btn">关闭</button>
       </div>
@@ -373,15 +373,37 @@
       <div class="detail-section">
         <span class="field-label">分析引擎（Agent）</span>
         <div class="tab-group dialog-agent-tabs" id="setting-agent-group" role="radiogroup" aria-label="选择分析引擎">
-          <button type="button" class="tab-btn" data-setting-agent="codex" role="radio" aria-checked="true">Codex CLI</button>
-          <button type="button" class="tab-btn" data-setting-agent="antigravity" role="radio" aria-checked="false">Antigravity</button>
+          <button type="button" class="tab-btn" data-setting-agent="api" role="radio" aria-checked="false">API 直连</button>
           <button type="button" class="tab-btn" data-setting-agent="dsh" role="radio" aria-checked="false">DeepSeek Harness</button>
+          <button type="button" class="tab-btn" data-setting-agent="codex" role="radio" aria-checked="false">Codex CLI</button>
+          <button type="button" class="tab-btn" data-setting-agent="antigravity" role="radio" aria-checked="false">Antigravity</button>
         </div>
       </div>
 
       <p id="agent-help" class="agent-help-text"></p>
 
-      <label>
+      <div id="api-config-fields" class="api-config-fields" hidden="hidden">
+        <div class="detail-section">
+          <span class="field-label">常用服务商快速填充</span>
+          <div class="filter-tabs" id="api-preset-group">
+            <button type="button" class="filter-btn" data-api-base="https://api.deepseek.com/v1" data-api-model="deepseek-chat">DeepSeek</button>
+            <button type="button" class="filter-btn" data-api-base="https://api.siliconflow.cn/v1" data-api-model="deepseek-ai/DeepSeek-V3">硅基流动</button>
+            <button type="button" class="filter-btn" data-api-base="https://openrouter.ai/api/v1" data-api-model="deepseek/deepseek-chat-v3-0324">OpenRouter</button>
+            <button type="button" class="filter-btn" data-api-base="https://api.openai.com/v1" data-api-model="gpt-4o-mini">OpenAI</button>
+            <button type="button" class="filter-btn" data-api-base="http://localhost:11434/v1" data-api-model="qwen2.5:14b">Ollama 本地</button>
+          </div>
+        </div>
+        <label>
+          API Base URL（OpenAI 兼容）
+          <input id="setting-api-base" placeholder="https://api.deepseek.com/v1" />
+        </label>
+        <label>
+          API Key（仅保存在本机，本地 Ollama 可留空）
+          <input id="setting-api-key" type="password" autocomplete="off" placeholder="sk-..." />
+        </label>
+      </div>
+
+      <label id="cli-path-field">
         CLI 可执行文件路径
         <div class="path-input">
           <input id="setting-path" placeholder="留空自动探测；也可手动选择可执行文件" />
