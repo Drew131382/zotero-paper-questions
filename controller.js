@@ -1,6 +1,6 @@
 var PaperQuestions = {
   core: PQCore, agents: PQAgents,
-  version: "0.9.0", state: null, job: null, chatJob: null, connectionJob: null, workbench: null,
+  version: "0.9.1", state: null, job: null, chatJob: null, connectionJob: null, workbench: null,
   _lastDesktopDshModel: "",
   queue: [], _queuePromise: null, _queueCancelled: false,
   pendingSelectOptions: null,
@@ -211,6 +211,29 @@ var PaperQuestions = {
     // 4. Dockable right sidebar container + resizable splitter inside <hbox id="browser">
     const browserBox = doc.getElementById("browser");
     if (browserBox) {
+      // Ensure Zotero's left #appcontent shrinks cleanly and never overflows over the sidebar
+      const appContent = doc.getElementById("appcontent");
+      const paneStack = doc.getElementById("zotero-pane-stack");
+      const tabsDeck = doc.getElementById("tabs-deck");
+      const savedLayoutStyles = [];
+      const applySafeShrink = (el, styles) => {
+        if (!el) return;
+        const prev = {};
+        for (const [k, v] of Object.entries(styles)) {
+          prev[k] = el.style[k];
+          el.style[k] = v;
+        }
+        savedLayoutStyles.push([el, prev]);
+      };
+      applySafeShrink(appContent, { minWidth: "0px", overflow: "hidden" });
+      applySafeShrink(paneStack, { minWidth: "0px" });
+      applySafeShrink(tabsDeck, { minWidth: "0px" });
+      cleanups.push(() => {
+        for (const [el, prev] of savedLayoutStyles) {
+          for (const [k, v] of Object.entries(prev)) el.style[k] = v;
+        }
+      });
+
       const splitter = doc.createXULElement("splitter");
       splitter.id = "paper-questions-sidebar-splitter";
       splitter.setAttribute("collapse", "after");
@@ -218,6 +241,9 @@ var PaperQuestions = {
       splitter.setAttribute("resizeafter", "closest");
       splitter.style.width = "4px";
       splitter.style.minWidth = "4px";
+      splitter.style.flexShrink = "0";
+      splitter.style.position = "relative";
+      splitter.style.zIndex = "5";
       splitter.style.border = "0";
       splitter.style.borderLeft = "1px solid var(--material-panedivider, #e2e8f0)";
       splitter.style.background = "transparent";
@@ -227,8 +253,13 @@ var PaperQuestions = {
       const sidebar = doc.createXULElement("vbox");
       sidebar.id = "paper-questions-sidebar";
       sidebar.style.width = `${this.state.settings.sidebarWidth || 460}px`;
-      sidebar.style.minWidth = "320px";
-      sidebar.style.maxWidth = "860px";
+      sidebar.style.minWidth = "300px";
+      sidebar.style.maxWidth = "min(860px, 52vw)";
+      sidebar.style.flexShrink = "0";
+      sidebar.style.position = "relative";
+      sidebar.style.zIndex = "5";
+      sidebar.style.overflow = "hidden";
+      sidebar.style.background = "var(--material-background, #ffffff)";
       sidebar.style.flexDirection = "column";
       sidebar.style.display = "none";
       sidebar.hidden = true;
@@ -247,10 +278,11 @@ var PaperQuestions = {
       const onSplitterUp = () => {
         if (sidebar.hidden) return;
         const w = Math.round(sidebar.getBoundingClientRect?.().width || parseInt(sidebar.style.width, 10) || 460);
-        if (w >= 320 && w <= 860 && w !== this.state.settings.sidebarWidth) {
+        if (w >= 300 && w <= 860 && w !== this.state.settings.sidebarWidth) {
           this.state.settings.sidebarWidth = w;
           this.save().catch(e => Zotero.logError(e));
         }
+        this._reflowZoteroLayout(win);
       };
       splitter.addEventListener("mouseup", onSplitterUp);
       cleanups.push(() => splitter.removeEventListener("mouseup", onSplitterUp));
@@ -316,6 +348,11 @@ var PaperQuestions = {
       doc.getElementById(id)?.remove();
     }
   },
+  _reflowZoteroLayout(win) {
+    if (!win) return;
+    try { win.ZoteroPane?.updateLayoutConstraints?.(); } catch {}
+    try { win.dispatchEvent(new win.Event("resize")); } catch {}
+  },
   _updateToggleButtonUI(win, open) {
     const btn = win?.document?.getElementById("paper-questions-sidebar-toggle");
     if (!btn) return;
@@ -330,6 +367,11 @@ var PaperQuestions = {
     const browser = win.document.getElementById("paper-questions-sidebar-browser");
     if (!sidebar || !browser) return;
 
+    const appContent = win.document.getElementById("appcontent");
+    if (appContent) {
+      appContent.style.minWidth = "0px";
+      appContent.style.overflow = "hidden";
+    }
     sidebar.style.width = `${this.state.settings.sidebarWidth || 460}px`;
     sidebar.hidden = false;
     sidebar.style.display = "flex";
@@ -341,6 +383,7 @@ var PaperQuestions = {
       browser.setAttribute("src", "chrome://paper-questions/content/workbench.xhtml?embed=sidebar");
     }
     this._updateToggleButtonUI(win, true);
+    this._reflowZoteroLayout(win);
 
     if (persist && !this.state.settings.sidebarOpen) {
       this.state.settings.sidebarOpen = true;
@@ -369,6 +412,7 @@ var PaperQuestions = {
       splitter.style.display = "none";
     }
     this._updateToggleButtonUI(win, false);
+    this._reflowZoteroLayout(win);
     if (persist && this.state.settings.sidebarOpen) {
       this.state.settings.sidebarOpen = false;
       this.save().catch(e => Zotero.logError(e));

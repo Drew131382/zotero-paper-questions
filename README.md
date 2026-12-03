@@ -18,7 +18,7 @@
 
 ## 安装方式
 
-1. 前往本仓库 [Releases](https://github.com/drew131382-create/zotero-paper-questions/releases) 页面下载最新的 `paper-questions-*.xpi` 安装包；
+1. 前往本仓库 [Releases](https://github.com/Drew131382/zotero-paper-questions/releases) 页面下载最新的 `paper-questions-*.xpi` 安装包；
 2. 打开 Zotero → **工具（Tools）→ 插件（Plugins）**；
 3. 点击右上角齿轮图标 → **Install Plugin From File…**，选择下载好的 `.xpi` 文件安装即可。
 
