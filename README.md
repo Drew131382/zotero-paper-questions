@@ -4,6 +4,8 @@
 
 # 问读 · Paper Questions (Zotero Plugin)
 
+[![Zotero 中文社区 · 已收录](https://zotero-chinese.com/badges/listed.svg)](https://zotero-chinese.com/plugins/)
+
 **问读（Paper Questions）** 是一款面向 **Zotero 7 / 8 / 10** 的原生右侧停靠侧边栏 AI 论文解读插件：支持 **OpenAI 兼容 API 直连**（DeepSeek、硅基流动、OpenRouter、OpenAI、本地 Ollama 等）与 **本机 CLI 工具**（DeepSeek Harness `dsh`、Codex CLI、Antigravity CLI）双模式，在你阅读 PDF 时于右侧即时呈现**中文译名、全篇精炼概览、原生学术可视化图解、物理页码溯源、全库检索与底部多轮追问**。
 
 ## 核心特性
