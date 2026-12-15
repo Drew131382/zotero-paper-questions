@@ -1,6 +1,6 @@
 var PaperQuestions = {
   core: PQCore, agents: PQAgents,
-  version: "1.0.0", state: null, job: null, chatJob: null, connectionJob: null, workbench: null,
+  version: "1.1.0", state: null, job: null, chatJob: null, connectionJob: null, workbench: null,
   _lastDesktopDshModel: "",
   queue: [], _queuePromise: null, _queueCancelled: false,
   pendingSelectOptions: null,
@@ -47,6 +47,7 @@ var PaperQuestions = {
       }
     }
     this._normalizeSettings();
+    this.readDshDesktopModel().catch(() => {});
     if (!this.loadError) {
       for (const doc of Object.values(this.state.documents)) {
         if (["running", "extracting"].includes(doc.analysis?.status)) {
@@ -844,6 +845,203 @@ var PaperQuestions = {
     }
     return "";
   },
+  parseDshWorkbuddyCatalog(yamlText) {
+    const lines = String(yamlText || "").split(/\r?\n/u);
+    let inWb = false, region = "cn", inCatalog = false, current = null;
+    const out = [];
+    const seen = new Set();
+    const flush = () => {
+      if (!current?.id) return;
+      const provider = region === "global" ? "workbuddy-global" : "workbuddy";
+      const fullId = `${provider}/${current.id}`;
+      if (!seen.has(fullId)) {
+        seen.add(fullId);
+        out.push({
+          id: fullId,
+          label: current.name || current.id,
+          detail: fullId,
+          group: region === "global" ? "WorkBuddy (Global)" : "WorkBuddy"
+        });
+      }
+      current = null;
+    };
+    for (const line of lines) {
+      if (/^-\s+id:\s*/u.test(line)) {
+        flush();
+        inCatalog = false;
+        const idVal = line.replace(/^-\s+id:\s*/u, "").replace(/["']/gu, "").trim();
+        inWb = idVal === "dsh-connect-workbuddy";
+        continue;
+      }
+      if (!inWb) continue;
+      const regMatch = line.match(/^\s{6}(cn|global):\s*$/u);
+      if (regMatch) {
+        flush();
+        region = regMatch[1];
+        inCatalog = false;
+        continue;
+      }
+      if (/^\s{8}lastCatalog:\s*$/u.test(line)) {
+        flush();
+        inCatalog = true;
+        continue;
+      }
+      if (inCatalog && /^\s{8}[a-zA-Z0-9_-]+:\s*/u.test(line) && !/^\s{8}-/.test(line)) {
+        flush();
+        inCatalog = false;
+        continue;
+      }
+      if (!inCatalog) continue;
+      const idM = line.match(/^\s{10}-\s+id:\s*["']?([^\s"'#]+)["']?/u);
+      if (idM) {
+        flush();
+        current = { id: idM[1].trim(), name: "" };
+        continue;
+      }
+      if (current) {
+        const nameM = line.match(/^\s{12}name:\s*["']?(.+?)["']?\s*$/u);
+        if (nameM) current.name = nameM[1].trim();
+      }
+    }
+    flush();
+    return out;
+  },
+  async listAvailableModels(agent = this.state.settings.agent || "dsh") {
+    const s = PQAgents.migrate(this.state.settings);
+    if (agent === "dsh") {
+      const liveDesktop = await this.readDshDesktopModel();
+      const items = [{
+        id: "",
+        label: "跟随 DSH 桌面端",
+        detail: liveDesktop ? `当前桌面端：${liveDesktop}` : "留空自动读取 DSH 桌面端设置",
+        group: "自动跟随"
+      }];
+      const seen = new Set([""]);
+      const pushUnique = entry => {
+        if (!entry?.id || seen.has(entry.id)) return;
+        seen.add(entry.id);
+        items.push(entry);
+      };
+      if (liveDesktop) {
+        pushUnique({ id: liveDesktop, label: liveDesktop.split("/").slice(1).join("/") || liveDesktop, detail: liveDesktop, group: "桌面端当前" });
+      }
+      const configured = String(s.models.dsh || "").trim();
+      if (configured) {
+        pushUnique({ id: configured, label: configured.split("/").slice(1).join("/") || configured, detail: configured, group: "当前已选" });
+      }
+      try {
+        const home = Services.dirsvc.get("Home", Ci.nsIFile).path;
+        // 1. OpenCodeGo cached model catalog
+        const goPath = this.path(home, ".dsh", "cache", "dsh-opencode-go", "go.models.json");
+        const goFile = Zotero.File.pathToFile(goPath);
+        if (goFile.exists()) {
+          const parsed = JSON.parse(await Zotero.File.getContentsAsync(goPath));
+          const list = parsed?.body?.data || parsed?.data || [];
+          for (const m of list) {
+            if (!m?.id || m.type === "embedding" || /embedding/iu.test(m.id)) continue;
+            pushUnique({
+              id: `dsh-opencode-go/${m.id}`,
+              label: String(m.name || m.id).trim(),
+              detail: `dsh-opencode-go/${m.id}`,
+              group: "OpenCodeGo"
+            });
+          }
+        }
+        // 2. WorkBuddy catalog from desktop or headless cordis.patch.yml
+        for (const prof of ["desktop", s.dshProfile || "headless"]) {
+          const wbPath = this.path(home, ".dsh", "profiles", prof, "cordis.patch.yml");
+          const wbFile = Zotero.File.pathToFile(wbPath);
+          if (!wbFile.exists()) continue;
+          const wbModels = this.parseDshWorkbuddyCatalog(await Zotero.File.getContentsAsync(wbPath));
+          for (const entry of wbModels) pushUnique(entry);
+          if (wbModels.length) break;
+        }
+      } catch (e) {
+        Zotero.logError(e);
+      }
+      return items;
+    }
+
+    if (agent === "api") {
+      const presets = [
+        { id: "deepseek-chat", label: "DeepSeek Chat (V3)", detail: "https://api.deepseek.com/v1", apiBaseUrl: "https://api.deepseek.com/v1", group: "DeepSeek" },
+        { id: "deepseek-reasoner", label: "DeepSeek Reasoner (R1)", detail: "https://api.deepseek.com/v1", apiBaseUrl: "https://api.deepseek.com/v1", group: "DeepSeek" },
+        { id: "deepseek-ai/DeepSeek-V3", label: "硅基流动 · DeepSeek-V3", detail: "https://api.siliconflow.cn/v1", apiBaseUrl: "https://api.siliconflow.cn/v1", group: "硅基流动" },
+        { id: "Qwen/Qwen2.5-72B-Instruct", label: "硅基流动 · Qwen2.5-72B", detail: "https://api.siliconflow.cn/v1", apiBaseUrl: "https://api.siliconflow.cn/v1", group: "硅基流动" },
+        { id: "deepseek/deepseek-chat-v3-0324", label: "OpenRouter · DeepSeek V3", detail: "https://openrouter.ai/api/v1", apiBaseUrl: "https://openrouter.ai/api/v1", group: "OpenRouter" },
+        { id: "anthropic/claude-sonnet-4", label: "OpenRouter · Claude Sonnet 4", detail: "https://openrouter.ai/api/v1", apiBaseUrl: "https://openrouter.ai/api/v1", group: "OpenRouter" },
+        { id: "gpt-4o-mini", label: "OpenAI · GPT-4o mini", detail: "https://api.openai.com/v1", apiBaseUrl: "https://api.openai.com/v1", group: "OpenAI" },
+        { id: "gpt-4o", label: "OpenAI · GPT-4o", detail: "https://api.openai.com/v1", apiBaseUrl: "https://api.openai.com/v1", group: "OpenAI" },
+        { id: "qwen2.5:14b", label: "Ollama 本地 · Qwen2.5 14B", detail: "http://localhost:11434/v1", apiBaseUrl: "http://localhost:11434/v1", group: "Ollama 本地" }
+      ];
+      const current = String(s.models.api || "").trim();
+      if (current && !presets.some(p => p.id === current)) {
+        presets.unshift({ id: current, label: current, detail: s.apiBaseUrl || "当前配置", group: "当前已选" });
+      }
+      return presets;
+    }
+
+    if (agent === "codex") {
+      return [
+        { id: "", label: "Codex 默认模型", detail: "沿用本机 Codex CLI 默认配置", group: "Codex CLI" },
+        { id: "gpt-5.4", label: "GPT-5.4", detail: "gpt-5.4", group: "Codex CLI" },
+        { id: "gpt-5.3-codex", label: "GPT-5.3 Codex", detail: "gpt-5.3-codex", group: "Codex CLI" },
+        { id: "o4-mini", label: "o4-mini", detail: "o4-mini", group: "Codex CLI" },
+        { id: "gpt-4.1", label: "GPT-4.1", detail: "gpt-4.1", group: "Codex CLI" }
+      ];
+    }
+
+    return [
+      { id: "", label: "Antigravity 默认模型", detail: "沿用本机 agy CLI 默认配置", group: "Antigravity" }
+    ];
+  },
+  async fetchApiModels(baseUrl, apiKey) {
+    const cleanBase = String(baseUrl || this.state.settings.apiBaseUrl || "").trim().replace(/\/+$/u, "").replace(/\/chat\/completions$/iu, "");
+    if (!/^https?:\/\/.+/iu.test(cleanBase)) throw new Error("请先填写有效的 API Base URL");
+    const headers = {};
+    const key = String(apiKey !== undefined ? apiKey : (this.state.settings.apiKey || "")).trim();
+    if (key) headers.Authorization = `Bearer ${key}`;
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 12000);
+    try {
+      const res = await fetch(`${cleanBase}/models`, { method: "GET", headers, signal: ac.signal });
+      const text = await res.text();
+      if (!res.ok) throw new Error(PQAgents.apiDiagnostic(res.status, text));
+      const data = JSON.parse(text);
+      const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.models) ? data.models : []);
+      return list
+        .map(m => String(m?.id || m?.name || "").trim())
+        .filter(id => id && !/embedding|whisper|tts|dall-e|moderation/iu.test(id))
+        .slice(0, 80)
+        .map(id => ({ id, label: id, detail: cleanBase, apiBaseUrl: cleanBase, group: "远端接口实时列表" }));
+    } finally {
+      clearTimeout(timer);
+    }
+  },
+  async setEngineAndModel({ agent, model, apiBaseUrl } = {}) {
+    if (this.job || this.connectionJob || this.queue.length) throw new Error("请先停止正在运行的分析任务再切换模型");
+    const targetAgent = agent || this.state.settings.agent || "dsh";
+    PQAgents.name(targetAgent);
+    const cleanModel = String(model ?? "").trim();
+    if (targetAgent === "dsh" && cleanModel) PQAgents.dshOverlay(cleanModel);
+    const prevSettings = JSON.parse(JSON.stringify(this.state.settings));
+    this._normalizeSettings();
+    const s = PQAgents.migrate(this.state.settings);
+    s.agent = targetAgent;
+    s.models[targetAgent] = cleanModel;
+    if (targetAgent === "api" && apiBaseUrl && /^https?:\/\/.+/iu.test(String(apiBaseUrl).trim())) {
+      s.apiBaseUrl = String(apiBaseUrl).trim();
+    }
+    s.dshFollowDesktopMigratedV08 = true;
+    this.state.settings = s;
+    try {
+      await this.save();
+    } catch (e) {
+      this.state.settings = prevSettings;
+      this.emit();
+      throw e;
+    }
+  },
   analysisMode() { return this.state.settings.analysisMode === "deep" ? "deep" : "skim"; },
   async setAnalysisMode(mode) {
     if (!["skim", "deep"].includes(mode)) throw new Error("未知的分析模式");
@@ -863,6 +1061,7 @@ var PaperQuestions = {
     if (this.job || this.connectionJob || this.queue.length) throw new Error("请先停止 Agent 任务再切换");
     const prevSettings = JSON.parse(JSON.stringify(this.state.settings));
     this._normalizeSettings();
+    this.readDshDesktopModel().catch(() => {});
     this.state.settings.agent = agent;
     try {
       await this.save();

@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>问读 · 文献解读与检索</title>
-  <link rel="stylesheet" href="workbench.css?v=1.0.0" />
-  <script src="visuals.js?v=1.0.0" defer="defer"></script>
-  <script src="workbench.js?v=1.0.0" defer="defer"></script>
+  <link rel="stylesheet" href="workbench.css?v=1.1.0" />
+  <script src="visuals.js?v=1.1.0" defer="defer"></script>
+  <script src="workbench.js?v=1.1.0" defer="defer"></script>
 </head>
 <body>
   <header class="topbar">
@@ -27,8 +27,8 @@
 
       <div class="topbar-right">
         <button type="button" id="toggle-follow" class="ghost-btn active" hidden="hidden" title="切换 PDF 标签页时自动跟随显示对应解读">跟随</button>
-        <button type="button" id="quick-engine-btn" class="ghost-btn engine-label-btn" title="切换引擎或修改分析设置">
-          <span id="quick-engine-label">DSH · 全文</span>
+        <button type="button" id="quick-engine-btn" class="ghost-btn engine-label-btn" title="点击直接点选切换引擎或模型">
+          <span id="quick-engine-label">DSH · 跟随 ▾</span>
         </button>
         <button type="button" id="open-import" class="primary compact-btn">+ 导入</button>
         <button type="button" id="popout-window" class="icon-btn" hidden="hidden" title="在独立大窗中打开" aria-label="在独立大窗中打开">↗</button>
@@ -359,6 +359,44 @@
     </div>
   </dialog>
 
+  <!-- Quick Click-to-Switch Model Picker Dialog -->
+  <dialog id="model-picker-dialog" class="model-picker-dialog" aria-label="点选切换模型">
+    <div class="picker-shell">
+      <div class="dialog-heading">
+        <div>
+          <h2>切换模型</h2>
+          <p id="picker-subtitle" class="dialog-sub">点选即可立即切换当前使用的模型，支持自动读取 DSH（OpenCodeGo / WorkBuddy）模型清单。</p>
+        </div>
+        <button type="button" id="picker-close" class="ghost-btn">关闭</button>
+      </div>
+
+      <div class="tab-group dialog-agent-tabs" id="picker-agent-group" role="tablist" aria-label="按引擎查看模型">
+        <button type="button" class="tab-btn" data-picker-agent="dsh" role="tab" aria-selected="false">DSH</button>
+        <button type="button" class="tab-btn" data-picker-agent="api" role="tab" aria-selected="false">API 直连</button>
+        <button type="button" class="tab-btn" data-picker-agent="codex" role="tab" aria-selected="false">Codex</button>
+        <button type="button" class="tab-btn" data-picker-agent="antigravity" role="tab" aria-selected="false">Antigravity</button>
+      </div>
+
+      <div class="picker-search-row">
+        <input id="picker-search" type="search" placeholder="筛选模型名、OpenCodeGo、WorkBuddy…" />
+        <button type="button" id="picker-fetch-api" class="ghost-btn compact-btn" hidden="hidden">拉取接口模型</button>
+      </div>
+
+      <div id="picker-list" class="picker-list"></div>
+
+      <div class="picker-footer">
+        <div class="picker-custom-row">
+          <input id="picker-custom-input" placeholder="或直接输入自定义模型名（如 workbuddy/glm-5.4）" />
+          <button type="button" id="picker-custom-apply" class="primary compact-btn">应用</button>
+        </div>
+        <div class="picker-footer-links">
+          <span id="picker-count" class="results-meta-inline"></span>
+          <button type="button" id="picker-open-settings" class="text-button">引擎与 Key 详细设置…</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Engine & Analysis Settings Dialog -->
   <dialog id="settings-dialog">
     <form id="settings-form">
@@ -413,7 +451,10 @@
 
       <label>
         模型名称（可选）
-        <input id="setting-model" placeholder="留空沿用当前引擎默认模型" />
+        <div class="path-input">
+          <input id="setting-model" placeholder="留空沿用当前引擎默认模型" />
+          <button type="button" id="setting-pick-model" class="ghost-btn">选择模型</button>
+        </div>
       </label>
 
       <label id="dsh-profile-field" hidden="hidden">

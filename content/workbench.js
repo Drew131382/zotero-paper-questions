@@ -20,6 +20,7 @@ var PQUI = {
   editStatus: "未读",
   draftAgent: "codex",
   settingsDraft: null,
+  pickerState: { agent: "dsh", items: [], forSettings: false, loading: false },
   lastExportEntries: [],
   importState: {
     libraries: [],
@@ -491,8 +492,33 @@ var PQUI = {
       }
     });
 
-    // Settings & Import
-    this.$("quick-engine-btn").onclick = () => this.openSettings();
+    // Model Picker & Settings & Import
+    this.$("quick-engine-btn").onclick = () => this.action(() => this.openModelPicker({ forSettings: false }));
+    this.$("setting-pick-model").onclick = () => this.action(() => {
+      this.rememberAgentDraft();
+      return this.openModelPicker({ forSettings: true, agent: this.draftAgent });
+    });
+    this.$("picker-close").onclick = () => this.$("model-picker-dialog").close();
+    this.$("picker-search").addEventListener("input", () => this.renderModelPickerList());
+    for (const btn of document.querySelectorAll("#picker-agent-group [data-picker-agent]")) {
+      btn.onclick = () => this.action(async () => {
+        this.pickerState.agent = btn.dataset.pickerAgent;
+        this.$("picker-search").value = "";
+        await this.loadModelPickerList();
+      });
+    }
+    this.$("picker-fetch-api").onclick = () => this.action(() => this.fetchRemoteApiModelsIntoPicker());
+    this.$("picker-custom-apply").onclick = () => this.action(() => this.applyCustomPickedModel());
+    this.$("picker-custom-input").addEventListener("keydown", ev => {
+      if (ev.key === "Enter" && !ev.isComposing) {
+        ev.preventDefault();
+        this.action(() => this.applyCustomPickedModel());
+      }
+    });
+    this.$("picker-open-settings").onclick = () => {
+      this.$("model-picker-dialog").close();
+      if (!this.$("settings-dialog").open) this.openSettings();
+    };
     this.$("settings-open").onclick = () => this.openSettings();
     const openPicker = () => this.action(() => this.openImportPicker());
     this.$("open-import").onclick = openPicker;
@@ -784,9 +810,29 @@ var PQUI = {
       this.docID = docs[docs.length - 1].id;
     }
 
-    const activeMode = this.controller.analysisMode();
-    const shortEng = { api: "API", codex: "Codex", antigravity: "AGY", dsh: "DSH" }[this.controller.state.settings.agent || "codex"] || "Agent";
-    this.$("quick-engine-label").textContent = `${shortEng} · ${activeMode === "skim" ? "概览" : "分批"}`;
+    const settings = this.controller.agents.migrate(this.controller.state.settings);
+    const activeAgent = settings.agent || "dsh";
+    const configuredModel = String(settings.models[activeAgent] || "").trim();
+    let badgeText = "";
+    if (activeAgent === "dsh") {
+      const eff = configuredModel || this.controller._lastDesktopDshModel || "";
+      if (eff.startsWith("workbuddy/") || eff.startsWith("workbuddy-global/")) {
+        badgeText = `WB · ${eff.split("/").slice(1).join("/")}`;
+      } else if (eff.includes("/")) {
+        badgeText = `DSH · ${eff.split("/").slice(1).join("/")}`;
+      } else {
+        badgeText = eff ? `DSH · ${eff}` : "DSH · 跟随桌面";
+      }
+    } else if (activeAgent === "api") {
+      const shortM = configuredModel.includes("/") ? configuredModel.split("/").pop() : (configuredModel || "未设模型");
+      badgeText = `API · ${shortM}`;
+    } else if (activeAgent === "codex") {
+      badgeText = `Codex · ${configuredModel || "默认"}`;
+    } else {
+      badgeText = `AGY · ${configuredModel || "默认"}`;
+    }
+    this.$("quick-engine-label").textContent = `${badgeText} ▾`;
+    this.$("quick-engine-btn").title = `当前引擎与模型：${badgeText}（点击切换）`;
     this.$("tab-total-count").textContent = String(docs.length);
 
     if (this.isSidebar) {
@@ -1757,6 +1803,130 @@ var PQUI = {
     } else {
       this.notice(`已导入 ${documents.length} 篇论文${skipNote}。`, "success");
     }
+  },
+
+  /* ==================== Click-to-Switch Model Picker ==================== */
+  async openModelPicker({ forSettings = false, agent = null } = {}) {
+    const settings = this.controller.agents.migrate(this.controller.state.settings);
+    this.pickerState.forSettings = Boolean(forSettings);
+    this.pickerState.agent = agent || settings.agent || "dsh";
+    this.$("picker-search").value = "";
+    this.$("picker-custom-input").value = "";
+    this.$("picker-open-settings").hidden = Boolean(forSettings);
+    this.$("model-picker-dialog").showModal();
+    await this.loadModelPickerList();
+    this.$("picker-search").focus();
+  },
+  async loadModelPickerList() {
+    const agent = this.pickerState.agent;
+    for (const btn of document.querySelectorAll("#picker-agent-group [data-picker-agent]")) {
+      const on = btn.dataset.pickerAgent === agent;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-selected", String(on));
+    }
+    this.$("picker-fetch-api").hidden = agent !== "api";
+    this.$("picker-custom-input").placeholder = agent === "dsh"
+      ? "自定义输入 provider/model（如 workbuddy/glm-5.4）"
+      : agent === "api"
+        ? "自定义输入模型 ID（如 deepseek-chat）"
+        : "自定义输入模型名（留空用默认）";
+    this.pickerState.loading = true;
+    this.$("picker-list").replaceChildren(this.text("div", "正在读取可用模型列表…", "import-empty"));
+    this.pickerState.items = await this.controller.listAvailableModels(agent);
+    this.pickerState.loading = false;
+    this.renderModelPickerList();
+  },
+  async fetchRemoteApiModelsIntoPicker() {
+    const btn = this.$("picker-fetch-api");
+    btn.disabled = true;
+    btn.textContent = "拉取中…";
+    try {
+      const baseUrl = this.pickerState.forSettings ? this.$("setting-api-base").value : undefined;
+      const apiKey = this.pickerState.forSettings ? this.$("setting-api-key").value : undefined;
+      const remote = await this.controller.fetchApiModels(baseUrl, apiKey);
+      if (!remote.length) {
+        this.notice("该接口未返回可用聊天模型，请手动输入模型 ID。", "error");
+        return;
+      }
+      const seen = new Set(remote.map(x => x.id));
+      const merged = [...remote, ...this.pickerState.items.filter(x => !seen.has(x.id))];
+      this.pickerState.items = merged;
+      this.renderModelPickerList();
+      this.notice(`已从远端接口获取 ${remote.length} 个模型。`, "success");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "拉取接口模型";
+    }
+  },
+  renderModelPickerList() {
+    const agent = this.pickerState.agent;
+    const settings = this.pickerState.forSettings && this.settingsDraft
+      ? this.settingsDraft
+      : this.controller.agents.migrate(this.controller.state.settings);
+    const activeAgent = this.pickerState.forSettings ? this.draftAgent : settings.agent;
+    const currentModel = String(settings.models?.[agent] || "").trim();
+    const terms = String(this.$("picker-search").value || "").trim().toLowerCase().split(/\s+/u).filter(Boolean);
+
+    const filtered = (this.pickerState.items || []).filter(it => {
+      if (!terms.length) return true;
+      const hay = `${it.label} ${it.id} ${it.detail || ""} ${it.group || ""}`.toLowerCase();
+      return terms.every(t => hay.includes(t));
+    });
+    this.$("picker-count").textContent = `${filtered.length} 个可选模型`;
+
+    const list = this.$("picker-list");
+    list.replaceChildren();
+    if (!filtered.length) {
+      list.appendChild(this.text("div", "没有匹配的模型，可在下方直接输入自定义模型名。", "import-empty"));
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    let lastGroup = null;
+    for (const item of filtered) {
+      if (item.group && item.group !== lastGroup) {
+        lastGroup = item.group;
+        frag.appendChild(this.text("div", item.group, "picker-group-label"));
+      }
+      const isSelected = activeAgent === agent && currentModel === item.id;
+      const row = this.text("button", "", "picker-item" + (isSelected ? " active" : ""));
+      row.type = "button";
+      const main = this.text("div", "", "picker-item-main");
+      main.appendChild(this.text("div", item.label, "picker-item-label"));
+      if (item.detail && item.detail !== item.label) {
+        main.appendChild(this.text("div", item.detail, "picker-item-detail"));
+      }
+      row.append(main, this.text("span", isSelected ? "✓" : "", "picker-check"));
+      row.onclick = () => this.action(() => this.selectPickedModel(item));
+      frag.appendChild(row);
+    }
+    list.appendChild(frag);
+  },
+  async selectPickedModel(item) {
+    const agent = this.pickerState.agent;
+    if (this.pickerState.forSettings) {
+      this.showAgentDraft(agent);
+      this.$("setting-model").value = item.id;
+      if (agent === "api" && item.apiBaseUrl) {
+        this.$("setting-api-base").value = item.apiBaseUrl;
+      }
+      this.rememberAgentDraft();
+      this.$("model-picker-dialog").close();
+      return;
+    }
+    await this.controller.setEngineAndModel({
+      agent,
+      model: item.id,
+      apiBaseUrl: item.apiBaseUrl
+    });
+    this.$("model-picker-dialog").close();
+    const desc = item.id ? `${item.label}（${item.id}）` : item.label;
+    this.notice(`已切换模型：${desc}`, "success");
+  },
+  async applyCustomPickedModel() {
+    const val = String(this.$("picker-custom-input").value || "").trim();
+    const agent = this.pickerState.agent;
+    await this.selectPickedModel({ id: val, label: val || "默认模型" });
   },
 
   /* ==================== Settings Dialog ==================== */
